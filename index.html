@@ -839,6 +839,18 @@
   }
   .cxsd .ds .en,.cxsd .ds .sa{display:inline-block;white-space:nowrap;margin-right:10px;font-variant-numeric:tabular-nums}
   .cxsd .ds .en b{color:var(--verdeEsc);font-weight:600} .cxsd .ds .sa b{color:var(--vermelho);font-weight:600}
+  /* ---------- botão do ano e comparação com o ano anterior (24/12/2026) ---------- */
+  .anobar{display:flex;gap:4px;width:max-content;margin:14px auto 14px;padding:4px;border:1px solid var(--line);border-radius:999px;background:var(--card)}
+  .anobar[hidden]{display:none}
+  .anobar button{border:0;background:transparent;color:var(--muted);font:inherit;font-size:14px;font-weight:600;padding:9px 22px;border-radius:999px;cursor:pointer;font-variant-numeric:tabular-nums}
+  .anobar button.on{background:var(--azul);color:#fff}
+  #anoVazio{text-align:center;margin:0 0 14px}
+  .cmpt{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+  .cmpt th,.cmpt td{padding:9px 6px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+  .cmpt th:first-child,.cmpt td:first-child{text-align:left;white-space:normal}
+  .cmpt th{font-size:12px;color:var(--muted);font-weight:600}
+  .cmpt tr:last-child td{border-bottom:0}
+  @media print{.anobar{display:none!important}}
 </style>
 </head>
 <body>
@@ -871,6 +883,8 @@
   <div id="carregando"></div>
 
   <div id="app" hidden>
+    <div class="anobar" id="anobar" role="group" aria-label="Escolher o ano" hidden></div>
+    <div class="nota" id="anoVazio" hidden></div>
     <div class="mesbar" id="mesbar"><select id="mes"></select></div>
 
     <!-- ================= ABA: MÊS ================= -->
@@ -913,6 +927,11 @@
     <div class="tab" id="t-mes" hidden>
       <div class="cards" id="cards"></div>
       <button class="hojebtn pdfbtn solto" id="m-pdf">&#128196; Gerar PDF do m&ecirc;s ou de um per&iacute;odo</button>
+
+      <section id="sec-cmp" hidden>
+        <div class="sec-h open" data-alvo="b-cmp"><h2 id="h-cmp"></h2><span class="cnt" id="c-cmp"></span><span class="arw">›</span></div>
+        <div class="sec-b" id="b-cmp"></div>
+      </section>
 
       <section>
         <div class="sec-h open" data-alvo="b-dias"><h2>Dia a dia do mês</h2><span class="cnt" id="c-dias"></span><span class="arw">›</span></div>
@@ -1041,8 +1060,13 @@
       <div class="cards" id="cards-ano"></div>
 
       <section>
-        <div class="sec-h open" data-alvo="b-ano"><h2>Mês a mês</h2><span class="cnt">2026</span><span class="arw">›</span></div>
+        <div class="sec-h open" data-alvo="b-ano"><h2>Mês a mês</h2><span class="cnt anoRot"></span><span class="arw">›</span></div>
         <div class="sec-b" id="b-ano"></div>
+      </section>
+
+      <section id="sec-cmpano" hidden>
+        <div class="sec-h open" data-alvo="b-cmpano"><h2 id="h-cmpano"></h2><span class="cnt">faturamento</span><span class="arw">›</span></div>
+        <div class="sec-b" id="b-cmpano"></div>
       </section>
 
       <section>
@@ -1056,7 +1080,7 @@
       </section>
     </div>
 
-    <div class="foot">Dados lidos direto de <b>Relatorio_Financeiro_2026.xlsx</b>.<br>
+    <div class="foot">Dados lidos direto de <b id="arqRot"></b>.<br>
       Para atualizar o site, basta substituir a planilha.</div>
   </div>
 </div>
@@ -1089,8 +1113,13 @@
    ============================================================ */
 const SENHA = "planeta2026";
 
-/* Nome do arquivo da planilha (deve ser igual ao que está no GitHub) */
-const ARQUIVO = "Relatorio_Financeiro_2026.xlsx";
+/* Uma planilha por ano: Relatorio_Financeiro_2026.xlsx, Relatorio_Financeiro_2027.xlsx...
+   O site procura sozinho de 2026 até o ano atual (em dezembro, também o ano seguinte). */
+const PRIMEIRO_ANO = 2026;
+const arquivoDo = a => 'Relatorio_Financeiro_'+a+'.xlsx';
+let ANOREF = Math.max(PRIMEIRO_ANO, new Date().getFullYear());   /* ano que está na tela */
+let anoEscolhido = null;                                          /* só quando a pessoa toca no botão do ano */
+let LIVROS = {};                                                  /* planilhas já lidas, uma por ano */
 
 const MESES = ["Jan","Fev","Mar","Abr","Mai","Jun","Jul","Ago","Set","Out","Nov","Dez"];
 const NOMES = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
@@ -1132,6 +1161,8 @@ const dt = v => { if(v && Object.prototype.toString.call(v)==='[object Date]') r
   const iso=s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/); if(iso) return new Date(+iso[1],+iso[2]-1,+iso[3]);
   const m=s.match(/(\d{1,2})[\/-](\d{1,2})[\/-](\d{2,4})/); return m?new Date(+m[3]<100?2000+ +m[3]:+m[3],+m[2]-1,+m[1]):null; };
 const ddmm = d => d ? String(d.getDate()).padStart(2,'0')+'/'+String(d.getMonth()+1).padStart(2,'0') : '';
+/* dia/mês, com o ano quando não é o que está na tela */
+const ddmmA = d => d ? ddmm(d)+(d.getFullYear()!==ANOREF?'/'+d.getFullYear():'') : '';
 function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 
 
@@ -1410,28 +1441,83 @@ if($('gate')){ $('entrar').onclick=tentar; $('pw').onkeydown=e=>{if(e.key==='Ent
 
 /* ---------------- leitura da planilha ---------------- */
 let pgDe='', pgAte='', pgPreset='tudo', pgPagos=false, PAGOS=[];
-let WB=null, DADOS=[], GIRO=[], GIROLIST=[], PAGAR=[], PRECOS=[], CFG={taxaCartao:.07,imposto:.06,reserva:0,mesesCob:3,aliquota:.06,vencDAS:20,plComb:4000};
+const CFG_PADRAO={taxaCartao:.07,imposto:.06,reserva:0,mesesCob:3,aliquota:.06,vencDAS:20,plComb:4000};
+let WB=null, DADOS=[], GIRO=[], GIROLIST=[], PAGAR=[], PRECOS=[], ANTIGAS=[], CFG=Object.assign({},CFG_PADRAO);
+
+/* ---------------- um livro (planilha) por ano ---------------- */
+const anosLidos = () => Object.keys(LIVROS).map(Number).sort((a,b)=>a-b);
+const temLanc = a => !!(LIVROS[a] && LIVROS[a].DADOS.some(m=>m.temDados));
+/* ano "vivo": o mais novo que já tem lançamentos — é dele que saem as contas a pagar e quem está devendo */
+function anoVivo(){ const l=anosLidos().filter(temLanc); return l.length?l[l.length-1]:ANOREF; }
+const todosMeses = () => anosLidos().reduce((l,a)=>l.concat(LIVROS[a].DADOS),[]);
+const todoGiro   = () => anosLidos().reduce((l,a)=>l.concat(LIVROS[a].GIROLIST),[]);
+/* começos do fluxo de caixa: o de cada planilha que tiver o saldo inicial preenchido */
+const basesCaixa = () => anosLidos().map(a=>LIVROS[a].CFG).filter(c=>c.fcIni && c.fcTem).map(c=>({ini:c.fcIni, saldo:c.fcSaldo}));
+
+function usarAno(a){
+  const L=LIVROS[a]; if(!L) return false;
+  ANOREF=a; DADOS=L.DADOS; GIRO=L.GIRO; GIROLIST=L.GIROLIST; PRECOS=L.PRECOS; CFG=Object.assign({},L.CFG);
+  const v=LIVROS[anoVivo()]||L; PAGAR=v.PAGAR; PAGOS=v.PAGOS; ANTIGAS=v.ANTIGAS;
+  const b=basesCaixa()[0]; CFG.fcIni=b?b.ini:null; CFG.fcSaldo=b?b.saldo:0;
+  document.querySelectorAll('.anoRot').forEach(x=>x.textContent=a); $('arqRot').textContent=arquivoDo(a);
+  return true;
+}
+function trocarAno(a, dia){
+  if(!LIVROS[a]) return;
+  anoEscolhido=a; busca=''; filtro='tudo'; usarAno(a); montar(); if(dia) irParaDia(dia);
+}
+function botoesAno(){
+  const l=anosLidos(), b=$('anobar');
+  b.hidden = l.length<2;
+  b.innerHTML = l.map(a=>`<button data-a="${a}" class="${a===ANOREF?'on':''}" aria-pressed="${a===ANOREF}">${a}</button>`).join('');
+  b.querySelectorAll('button').forEach(x=>x.onclick=()=>{ if(+x.dataset.a!==ANOREF) trocarAno(+x.dataset.a); });
+}
+async function baixar(a){
+  const r = await fetch(arquivoDo(a)+'?t='+Date.now(), {cache:'no-store'});
+  if(!r.ok) throw new Error(r.status);
+  if(r.headers.get('x-sem-internet')==='1') avisoSemInternet(r.headers.get('x-guardado-em'));
+  const lm = r.headers.get('last-modified'), L = lerPlanilha(new Uint8Array(await r.arrayBuffer()));
+  L.quando = lm ? 'planilha de '+new Date(lm).toLocaleDateString('pt-BR') : 'planilha carregada';
+  return L;
+}
 
 async function carregar(){
   $('carregando').hidden=false; $('app').hidden=true; $('tabs').hidden=true;
-  try{
-    const r = await fetch(ARQUIVO+'?t='+Date.now(), {cache:'no-store'});
-    if(!r.ok) throw new Error(r.status);
-    if(r.headers.get('x-sem-internet')==='1') avisoSemInternet(r.headers.get('x-guardado-em'));
-    const lm = r.headers.get('last-modified');
-    $('atualizado').textContent = lm ? 'planilha de '+new Date(lm).toLocaleDateString('pt-BR')
-                                    : 'planilha carregada';
-    processar(new Uint8Array(await r.arrayBuffer()));
-  }catch(e){
-    $('carregando').innerHTML = 'Não consegui ler a planilha automaticamente.<br>'+
-      '<button id="escolher">Escolher a planilha no aparelho</button>'+
-      '<input type="file" id="fpick" accept=".xlsx" hidden>';
-    $('escolher').onclick=()=>$('fpick').click();
-    $('fpick').onchange=ev=>{ const f=ev.target.files[0]; if(!f)return;
-      $('carregando').innerHTML=ESQUELETO;
-      $('atualizado').textContent='planilha de '+new Date(f.lastModified).toLocaleDateString('pt-BR');
-      const fr=new FileReader(); fr.onload=()=>processar(new Uint8Array(fr.result)); fr.readAsArrayBuffer(f); };
+  $('carregando').innerHTML=ESQUELETO;
+  LIVROS={};
+  const hj=new Date(), limite=Math.max(PRIMEIRO_ANO, hj.getFullYear()+(hj.getMonth()===11?1:0));
+  const lista=[]; for(let a=limite;a>=PRIMEIRO_ANO;a--) lista.push(a);
+  /* 1) abre logo o ano escolhido (ou o atual; se ele ainda não tem lançamentos, o anterior) */
+  const ordem = lista.filter(a=>a<=hj.getFullYear()||a===PRIMEIRO_ANO);
+  if(anoEscolhido) ordem.unshift(anoEscolhido);
+  const falhou={};
+  let abrir=null;
+  for(const a of ordem){
+    if(LIVROS[a]||falhou[a]) continue;
+    try{ await baixar(a); }catch(e){ falhou[a]=1; continue; }
+    if(a===anoEscolhido || temLanc(a)){ abrir=a; break; }
   }
+  if(abrir==null){ const l=anosLidos(); if(l.length) abrir=l[l.length-1]; }
+  if(abrir==null){ escolherNaMao(); return; }
+  mostrar(abrir);
+  /* 2) lê as outras planilhas por trás, para o botão de ano e as comparações */
+  let nova=false;
+  for(const a of lista){ if(LIVROS[a]||falhou[a]) continue;
+    await new Promise(r=>setTimeout(r,60));
+    try{ await baixar(a); nova=true; }catch(e){} }
+  if(nova){ const p=window.scrollY; usarAno(ANOREF); agregarAno(); botoesAno(); render(true); anual(); window.scrollTo({top:p}); }
+}
+function mostrar(a){ usarAno(a); $('atualizado').textContent=LIVROS[a].quando||'planilha carregada'; montar(); }
+function escolherNaMao(){
+  $('carregando').innerHTML = 'Não consegui ler a planilha automaticamente.<br>'+
+    '<button id="escolher">Escolher a planilha no aparelho</button>'+
+    '<input type="file" id="fpick" accept=".xlsx" multiple hidden>';
+  $('escolher').onclick=()=>$('fpick').click();
+  $('fpick').onchange=async ev=>{ const fs=[...ev.target.files]; if(!fs.length) return;
+    $('carregando').innerHTML=ESQUELETO;
+    for(const f of fs){ const L=lerPlanilha(new Uint8Array(await f.arrayBuffer()));
+      L.quando='planilha de '+new Date(f.lastModified).toLocaleDateString('pt-BR'); }
+    mostrar(anoVivo()); };
 }
 
 function linhas(nome){
@@ -1450,8 +1536,11 @@ function produtos(txt){
   }).filter(Boolean);
 }
 
-function processar(buf){
+function lerPlanilha(buf){
   WB = XLSX.read(buf,{type:'array',cellDates:true});
+  const ab = WB.SheetNames.map(n=>n.match(/^Jan (\d{4})$/)).find(Boolean);
+  const ano = ab ? +ab[1] : PRIMEIRO_ANO;
+  CFG = Object.assign({},CFG_PADRAO);
 
   /* ---- capital de giro ---- */
   GIRO = Array(12).fill(0); GIROLIST=[];
@@ -1462,7 +1551,7 @@ function processar(buf){
     const st=String(L[4]||'');
     GIROLIST.push({data:d, conta:String(L[1]||''), cat:String(L[2]||''), valor:v, status:st,
                    devolucao:dt(L[5]), obs:String(L[6]||'')});
-    if(norm(st)==='a devolver' && d && d.getFullYear()===2026) GIRO[d.getMonth()] += v;
+    if(norm(st)==='a devolver' && d && d.getFullYear()===ano) GIRO[d.getMonth()] += v;
   }
 
   /* ---- contas a pagar em aberto ---- */
@@ -1485,6 +1574,16 @@ function processar(buf){
   }
   PAGAR.sort((a,b)=>(a.venc?a.venc.getTime():9e15)-(b.venc?b.venc.getTime():9e15));
   PAGOS.sort((a,b)=>(a.venc?a.venc.getTime():9e15)-(b.venc?b.venc.getTime():9e15));
+
+  /* ---- vendas de anos anteriores que ainda não foram pagas (bloco CONTAS A RECEBER) ---- */
+  ANTIGAS=[];
+  if(cp){ let k=cp.findIndex(L=>norm((L||[])[0]).startsWith('contas a receber'));
+    if(k>=0) for(let i=k+3;i<cp.length;i++){
+      const L=cp[i]||[], nome=String(L[0]||'').trim(), v=num(L[3]), d=dt(L[2]);
+      if(norm(nome).startsWith('total')) break;
+      if(!nome || !v || !d || d.getFullYear()>=ano || norm(L[4])!=='pendente') continue;
+      ANTIGAS.push({data:d, nome, produto:String(L[1]||''), ent:v, sai:0, pend:true, obs:String(L[6]||''), tipo:'venda'});
+    } }
 
   /* ---- precificação ---- */
   PRECOS=[];
@@ -1520,11 +1619,11 @@ function processar(buf){
   /* ---- fluxo de caixa: começo em 'Fluxo de Caixa'!B5 e saldo inicial em B6 (bancos + mãos, sem a reserva) ---- */
   CFG.fcIni=null; CFG.fcSaldo=0;
   const fc = linhas('Fluxo de Caixa');
-  if(fc){ const d=dt((fc[4]||[])[1]); if(d){ CFG.fcIni=d; CFG.fcSaldo=num((fc[5]||[])[1]); } }
+  if(fc){ const d=dt((fc[4]||[])[1]); if(d){ const v=(fc[5]||[])[1]; CFG.fcIni=d; CFG.fcSaldo=num(v); CFG.fcTem=!(v==null||v===''); } }
 
   /* ---- meses ---- */
   DADOS = MESES.map((sig,mi)=>{
-    const L = linhas(sig+' 2026');
+    const L = linhas(sig+' '+ano);
     const base = {mes:mi, nome:NOMES[mi], itens:[], fat:0, desp:0, saldo:0, receber:0, prolab:0,
                   novo:false, temDados:false, catTot:{}, estac:0, com:0, custoVar:0, custoFix:0,
                   mc:0, mcPct:0, resultado:0, margemLiq:0, nVendas:0, ticket:0, dias:[], prods:[], clientes:[]};
@@ -1634,7 +1733,19 @@ function processar(buf){
     return base;
   });
 
-  montar();
+  WB=null;
+  return LIVROS[ano] = {ano, DADOS, GIRO, GIROLIST, PAGAR, PAGOS, PRECOS, ANTIGAS, CFG};
+}
+
+/* o mês já acabou? */
+function fechado(ano, mi){ const h=new Date(); return h.getFullYear()>ano || (h.getFullYear()===ano && h.getMonth()>mi); }
+/* médias dos meses fechados de um ano — base do ponto de equilíbrio enquanto o ano novo não tem mês fechado */
+function medias(ano){
+  const L=LIVROS[ano]; if(!L) return null;
+  const mf=L.DADOS.filter(m=>m.temDados && m.fat>0 && fechado(ano,m.mes)); if(!mf.length) return null;
+  const f=k=>mf.reduce((a,m)=>a+(m[k]||0),0)/mf.length, nv=mf.reduce((a,m)=>a+m.nVendas,0);
+  return {fat:f('fat'), vari:f('custoVar'), fix:f('custoFix'), pl:f('prolab'),
+          ticket: nv?mf.reduce((a,m)=>a+m.ticket*m.nVendas,0)/nv:0};
 }
 
 /* ---------------- agregados do ano ---------------- */
@@ -1645,8 +1756,7 @@ function agregarAno(){
   ANO.meses=ms;
   /* médias: só meses JÁ FECHADOS e com faturamento — o mês em andamento fica fora até terminar
      (mesmo critério da linha 38 / célula B3 do DRE na planilha) */
-  const hj=new Date(), limMes = hj.getFullYear()>2026 ? 12 : hj.getMonth();
-  const mf=ms.filter(m=>m.fat>0 && m.mes<limMes);
+  const mf=ms.filter(m=>m.fat>0 && fechado(ANOREF,m.mes));
   ANO.fechados=mf; ANO.n=mf.length||1;
   const sf=k=>mf.reduce((a,m)=>a+(m[k]||0),0);
   ANO.fat=s('fat'); ANO.custoVar=s('custoVar'); ANO.custoFix=s('custoFix');
@@ -1656,9 +1766,12 @@ function agregarAno(){
   ANO.resultadoFinal=ANO.resultado-ANO.prolab; ANO.saldoFinal=ANO.saldo-ANO.prolab;
   ANO.taxas=s('taxas'); ANO.nVendas=s('nVendas');
   ANO.fatMed=sf('fat')/ANO.n; ANO.varMed=sf('custoVar')/ANO.n; ANO.fixMed=sf('custoFix')/ANO.n;
+  const ant = mf.length ? null : medias(ANOREF-1);        /* começo do ano: usa a média do ano passado */
+  ANO.baseAno = ant ? ANOREF-1 : ANOREF;
+  if(ant){ ANO.fatMed=ant.fat; ANO.varMed=ant.vari; ANO.fixMed=ant.fix; }
   ANO.mcMed=ANO.fatMed-ANO.varMed; ANO.mcPct=ANO.fatMed>0?ANO.mcMed/ANO.fatMed:0;
-  ANO.resMed=ANO.mcMed-ANO.fixMed; ANO.plMed=sf('prolab')/ANO.n;
-  ANO.ticket = ANO.nVendas ? ms.reduce((a,m)=>a+m.ticket*m.nVendas,0)/ANO.nVendas : 0;
+  ANO.resMed=ANO.mcMed-ANO.fixMed; ANO.plMed=ant?ant.pl:sf('prolab')/ANO.n;
+  ANO.ticket = ANO.nVendas ? ms.reduce((a,m)=>a+m.ticket*m.nVendas,0)/ANO.nVendas : (ant?ant.ticket:0);
   /* ponto de equilíbrio já pagando o pró-labore combinado da Edilânia */
   ANO.fixTot = ANO.fixMed + CFG.plComb;
   ANO.pe = ANO.mcPct>0 ? ANO.fixTot/ANO.mcPct : 0;
@@ -1682,13 +1795,15 @@ let mesAtual=0, filtro='tudo', busca='', aba='t-hoje';
 function montar(){
   const sel=$('mes'); sel.innerHTML='';
   DADOS.forEach(m=>{ if(!m.temDados) return;
-    const o=document.createElement('option'); o.value=m.mes; o.textContent=m.nome+' / 2026'; sel.appendChild(o); });
+    const o=document.createElement('option'); o.value=m.mes; o.textContent=m.nome+' / '+ANOREF; sel.appendChild(o); });
   const comDados = DADOS.filter(m=>m.temDados);
-  if(!comDados.length){ $('carregando').innerHTML='<div class="empty">A planilha não tem lançamentos.</div>'; return; }
-  agregarAno();
+  if(!comDados.length){ const o=document.createElement('option'); o.value=0; o.textContent='Janeiro / '+ANOREF; sel.appendChild(o); }
+  $('anoVazio').hidden = comDados.length>0;
+  $('anoVazio').textContent = 'A planilha de '+ANOREF+' está pronta, mas ainda não tem lançamentos.';
+  agregarAno(); botoesAno();
 
-  const hoje=new Date().getMonth();
-  mesAtual = (DADOS[hoje] && DADOS[hoje].temDados) ? hoje : comDados[comDados.length-1].mes;
+  const hoje = new Date().getFullYear()===ANOREF ? new Date().getMonth() : -1;
+  mesAtual = (DADOS[hoje] && DADOS[hoje].temDados) ? hoje : (comDados.length ? comDados[comDados.length-1].mes : 0);
   sel.value=mesAtual;
   sel.onchange=()=>{ mesAtual=+sel.value; busca=''; filtro='tudo'; render(); window.scrollTo({top:0}); };
 
@@ -1707,8 +1822,8 @@ function montar(){
   /* seletor de dia da aba Hoje */
   const hj = meiaNoite(new Date());
   const ultimo = comDados[comDados.length-1];
-  diaSel = (hj.getFullYear()===2026) ? hj
-         : (ultimo.dias.length ? ultimo.dias[0].data : hj);
+  diaSel = (hj.getFullYear()===ANOREF) ? hj
+         : (ultimo && ultimo.dias.length ? ultimo.dias[0].data : new Date(ANOREF,0,1));
   $('d-data').value = isoData(diaSel);
   $('d-data').onchange = e=>{ const d=dt(e.target.value); if(d) irParaDia(d); else $('d-data').value=isoData(diaSel); };
   $('d-ant').onclick  = ()=>irParaDia(new Date(diaSel.getFullYear(),diaSel.getMonth(),diaSel.getDate()-1));
@@ -1721,8 +1836,8 @@ function montar(){
   $('pp-gerar').onclick = gerarPdfPeriodo;
   $('pp-de').onchange = e=>{ ppPreset=''; ppDe=dt(e.target.value)||ppDe; if(ppAte<ppDe) ppAte=ppDe; pintarPdf(); };
   $('pp-ate').onchange= e=>{ ppPreset=''; ppAte=dt(e.target.value)||ppAte; if(ppAte<ppDe) ppDe=ppAte; pintarPdf(); };
-  document.addEventListener('keydown', e=>{ if(e.key==='Escape' && !$('pdfSheet').hidden) fecharPdf(); });
-
+  if(!montar.feito){ montar.feito=true;
+    document.addEventListener('keydown', e=>{ if(e.key==='Escape' && !$('pdfSheet').hidden) fecharPdf(); }); }
   montarBusca();
   $('mesbar').hidden = (aba==='t-ano'||aba==='t-hoje'||aba==='t-caixa');
   $('carregando').hidden=true; $('app').hidden=false; $('tabs').hidden=false;
@@ -1730,22 +1845,22 @@ function montar(){
   render(); anual(); moverIndicador(); animar();
 }
 
-function render(){
+function render(quieto){
   const m=DADOS[mesAtual];
   $('titulo').firstChild.textContent = 'Planeta Água ';
   telaDia(); telaCaixa();
-  cardsMes(m); dias(m); pendentes(m); lancamentos(m);
+  cardsMes(m); compararMes(m); dias(m); pendentes(m); lancamentos(m);
   equilibrio(m); metas(m); dre(m); indicadores(m); caixaComp(m);
   despesas(m); pessoais(m); contasPagar(); capitalGiro(); contarAtalhos();
   produtosMes(m); produtosAno(); margens(); clientes(m);
-  animar();
+  if(quieto!==true) animar();
 }
 
 
 /* ================= PRÓ-LABORE DA EDILÂNIA =================
    Tudo o que ela gasta do dinheiro da loja (categoria "Pro Labore Edilânia") é o pró-labore dela.
    O combinado por mês vem da planilha (Ponto de Equilíbrio!B10) — R$ 4.000,00 desde 05/10/2026. */
-function mesFechou(mi){ const h=new Date(); return h.getFullYear()>2026 || h.getMonth()>mi; }
+function mesFechou(mi){ return fechado(ANOREF, mi); }
 function plSituacao(gasto, mi){
   const comb=CFG.plComb, dif=comb-gasto;
   if(dif<0) return {txt:'passou '+brl(-dif)+' do combinado', cor:'var(--vermelho)', ok:false};
@@ -1813,7 +1928,7 @@ function montarBusca(){
     const btn=document.querySelector(`nav.tabs button[data-tab="${tab.id}"]`);
     const abaNome=btn?btn.textContent.trim():'';
     tab.querySelectorAll('.sec-h').forEach(h=>{
-      const titulo=h.querySelector('h2').textContent.trim();
+      const titulo=h.querySelector('h2').textContent.trim(); if(!titulo) return;
       SECOES.push({t:titulo, abaNome, aba:tab.id, alvo:h.dataset.alvo,
         chave:norm(titulo+' '+abaNome+' '+(PALAVRAS[h.dataset.alvo]||''))});
     });
@@ -1920,17 +2035,17 @@ function pintarBusca(){
   /* 3) lançamentos de todos os meses */
   if(termos.join('').length>=2){
     const it=[];
-    DADOS.forEach(m=>{ if(!m||!m.itens) return;
+    todosMeses().forEach(m=>{ if(!m||!m.itens) return;
       m.itens.forEach(i=>{ if(i.data && temTudo(norm([i.nome,i.produto,i.pessoa,i.obs,i.cat,i.forma].join(' ')))) it.push(i); }); });
     it.sort((a,b)=>b.data-a.data);
     if(it.length){
       const ent=it.reduce((s,i)=>s+i.ent,0), sai=it.reduce((s,i)=>s+i.sai,0);
-      html+=`<div class="bgr">Lançamentos · ${it.length} no ano${ent?' · entradas '+brl(ent):''}${sai?' · saídas '+brl(sai):''}</div>`;
+      html+=`<div class="bgr">Lançamentos · ${it.length}${anosLidos().length>1?' em '+anosLidos().join(' e '):' no ano'}${ent?' · entradas '+brl(ent):''}${sai?' · saídas '+brl(sai):''}</div>`;
       it.slice(0,25).forEach(i=>{ const venda=i.tipo==='venda';
         RES.push(()=>irParaLancamento(i));
         html+=`<div class="bres" data-r="${RES.length-1}"><span class="ic">${venda?(i.pend?'⏳':'💵'):(i.prolab?'👤':'💸')}</span><div class="m">
           <div class="n">${marcar(i.nome||'—',termos)}</div>
-          <div class="d"><b>${ddmm(i.data)}</b>${i.produto?' · '+marcar(i.produto,termos):''}${!venda&&i.cat?' · '+esc(i.cat):''}${i.pend?' · aguardando pagamento':''}</div></div>
+          <div class="d"><b>${ddmmA(i.data)}</b>${i.produto?' · '+marcar(i.produto,termos):''}${!venda&&i.cat?' · '+esc(i.cat):''}${i.pend?' · aguardando pagamento':''}</div></div>
           <div class="v" style="color:${venda?'var(--verdeEsc)':'var(--vermelho)'}">${venda?brl(i.ent):'−'+brl(i.sai)}</div></div>`; });
       if(it.length>25) html+=`<div class="bmais">Mostrando os 25 mais recentes. Refine a busca (ex.: nome + produto).</div>`;
     }
@@ -1978,7 +2093,7 @@ function irParaLancamento(i){
 let pnDevolver=null;
 function hojeZero(){ const h=new Date(); h.setHours(0,0,0,0); return h; }
 function pendentesTodos(){
-  const l=[]; DADOS.forEach(m=>{ if(m && m.itens) m.itens.forEach(i=>{ if(i.pend && i.ent>0) l.push(i); }); });
+  const l=ANTIGAS.slice(); ((LIVROS[anoVivo()]||{}).DADOS||DADOS).forEach(m=>{ if(m && m.itens) m.itens.forEach(i=>{ if(i.pend && i.ent>0) l.push(i); }); });
   return l.sort((a,b)=>(a.data||0)-(b.data||0));
 }
 function contarAtalhos(){
@@ -2004,7 +2119,7 @@ function abrirPainel(qual){
       + (l.length ? l.map(i=>{ const n=i.data?Math.round((h-i.data)/864e5):0;
           const prod = /^\(mesma venda/i.test(i.produto||'') ? 'resto do pagamento de uma venda' : (i.produto||'');
           return `<div class="row"><div class="m"><div class="n">${esc(i.nome)}</div>
-            <div class="d"><b>${ddmm(i.data)}</b>${prod?' · '+esc(prod):''}</div>
+            <div class="d"><b>${ddmmA(i.data)}</b>${prod?' · '+esc(prod):''}</div>
             <span class="tag ${n>30?'pes':'pend'}">há ${n} dia${n===1?'':'s'}</span></div>
             <div class="v num" style="color:var(--ambar)">${brl(i.ent)}</div></div>`; }).join('')
         : '<div class="empty">Ninguém devendo. 🎉</div>')
@@ -2026,9 +2141,10 @@ const isoData = d => d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+
 const porExtenso = d => SEM[d.getDay()]+', '+d.getDate()+' de '+NOMES[d.getMonth()].toLowerCase()+' de '+d.getFullYear();
 
 function irParaDia(d){
+  if(d.getFullYear()!==ANOREF && LIVROS[d.getFullYear()]){ trocarAno(d.getFullYear(), d); return; }
   diaSel = meiaNoite(d);
   $('d-data').value = isoData(diaSel);
-  const mi = (diaSel.getFullYear()===2026) ? diaSel.getMonth() : mesAtual;
+  const mi = (diaSel.getFullYear()===ANOREF) ? diaSel.getMonth() : mesAtual;
   if(DADOS[mi] && DADOS[mi].temDados && mi!==mesAtual){
     mesAtual = mi; $('mes').value = mi; busca=''; filtro='tudo'; render();
   } else telaDia();
@@ -2037,7 +2153,7 @@ function irParaDia(d){
 
 /* capital de giro "A Devolver" lançado até o dia escolhido */
 function giroAte(mi, ate){
-  return GIROLIST.filter(g=>g.data && g.data.getFullYear()===2026 && g.data.getMonth()===mi
+  return todoGiro().filter(g=>g.data && g.data.getFullYear()===ate.getFullYear() && g.data.getMonth()===mi
       && norm(g.status)==='a devolver' && g.data<=ate).reduce((s,g)=>s+g.valor,0);
 }
 
@@ -2046,15 +2162,16 @@ function giroAte(mi, ate){
    conta paga pelo capital de giro não sai do caixa no dia, só quando é devolvida */
 function caixaAte(ate){
   if(!CFG.fcIni || !ate || ate<CFG.fcIni) return null;
-  let s=CFG.fcSaldo;
-  DADOS.forEach(m=>m.itens.forEach(i=>{
-    if(!i.data || i.data<CFG.fcIni || i.data>ate) return;
+  const b=basesCaixa().filter(x=>x.ini<=ate).pop();      /* o saldo inicial mais recente que já valia nesse dia */
+  let s=b.saldo;
+  todosMeses().forEach(m=>m.itens.forEach(i=>{
+    if(!i.data || i.data<b.ini || i.data>ate) return;
     if(!i.pend) s+=i.ent-(i.taxa||0);
     s-=i.sai;
   }));
-  GIROLIST.forEach(g=>{
-    if(g.data && g.data>=CFG.fcIni && g.data<=ate) s+=g.valor;
-    if(norm(g.status)==='devolvido' && g.devolucao && g.devolucao>=CFG.fcIni && g.devolucao<=ate) s-=g.valor;
+  todoGiro().forEach(g=>{
+    if(g.data && g.data>=b.ini && g.data<=ate) s+=g.valor;
+    if(norm(g.status)==='devolvido' && g.devolucao && g.devolucao>=b.ini && g.devolucao<=ate) s-=g.valor;
   });
   return s;
 }
@@ -2080,13 +2197,14 @@ function cxDatas(p){
 function cxSaldoAntes(de){            /* dinheiro no começo do dia "de" */
   if(!CFG.fcIni) return null;
   if(de<=CFG.fcIni) return CFG.fcSaldo;
+  const b=basesCaixa().find(x=>x.ini.getTime()===de.getTime()); if(b) return b.saldo;
   return caixaAte(addDia(de,-1));
 }
 function cxMovimentos(de, ate){
   const L=[], taxas={};
   if(!CFG.fcIni) return L;
   if(de<CFG.fcIni) de=CFG.fcIni;
-  DADOS.forEach(m=>m.itens.forEach(i=>{
+  todosMeses().forEach(m=>m.itens.forEach(i=>{
     if(!i.data || i.data<de || i.data>ate) return;
     if(i.ent>0 && !i.pend){
       L.push({data:i.data, e:i.ent, s:0, n:i.nome, ord:1,
@@ -2099,7 +2217,7 @@ function cxMovimentos(de, ate){
   }));
   Object.values(taxas).forEach(t=>L.push({data:t.data, e:0, s:t.v, ord:4, esp:true, n:'Taxas da maquininha',
     d:t.n+(t.n===1?' venda no cartão':' vendas no cartão'), taxa:true}));
-  GIROLIST.forEach(g=>{
+  todoGiro().forEach(g=>{
     if(g.data && g.data>=de && g.data<=ate)
       L.push({data:g.data, e:g.valor, s:0, ord:2, esp:true, n:'Pago pelo capital de giro (BB)',
         d:(g.conta?g.conta+' · ':'')+'a conta está nas saídas, mas o dinheiro veio do banco', forma:'Capital de giro (BB)'});
@@ -2116,7 +2234,7 @@ function cxResumo(de, ate){
   const ent = L.reduce((s,x)=>s+x.e,0), sai = L.reduce((s,x)=>s+x.s,0);
   const ant = cxSaldoAntes(ini);
   let prazo=0, nPrazo=0;
-  DADOS.forEach(m=>m.itens.forEach(i=>{ if(i.pend && i.data && i.data>=ini && i.data<=ate){ prazo+=i.ent; nPrazo++; } }));
+  todosMeses().forEach(m=>m.itens.forEach(i=>{ if(i.pend && i.data && i.data>=ini && i.data<=ate){ prazo+=i.ent; nPrazo++; } }));
   return {de:ini, ate, L, ent, sai, ant, atual: ant==null?null:ant+ent-sai, prazo, nPrazo, cortou: ini>de};
 }
 const dSem = d => SEM[d.getDay()];
@@ -2333,7 +2451,7 @@ function mesAte(m, ate){
 }
 
 function telaDia(){
-  const m = (diaSel.getFullYear()===2026) ? DADOS[diaSel.getMonth()] : null;
+  const m = (diaSel.getFullYear()===ANOREF) ? DADOS[diaSel.getMonth()] : null;
   const D = (m && m.dias.find(x=>x.data.getTime()===diaSel.getTime())) || null;
   const hj = meiaNoite(new Date());
   const ehHoje = diaSel.getTime()===hj.getTime();
@@ -2427,16 +2545,16 @@ function telaDia(){
   /* dia a dia do mês, com o dia escolhido em destaque */
   if(!m || !m.dias.length){ $('c-diaevol').textContent=''; $('b-diaevol').innerHTML='<div class="empty">Sem lançamentos neste mês.</div>'; }
   else {
-    const ultimoDia = new Date(2026, m.mes+1, 0).getDate();
-    const ate = (hj.getFullYear()===2026 && hj.getMonth()===m.mes) ? hj.getDate()
-              : Math.max(...m.dias.map(d=>d.data.getDate()), (hj>new Date(2026,m.mes,ultimoDia)) ? ultimoDia : 0);
+    const ultimoDia = new Date(ANOREF, m.mes+1, 0).getDate();
+    const ate = (hj.getFullYear()===ANOREF && hj.getMonth()===m.mes) ? hj.getDate()
+              : Math.max(...m.dias.map(d=>d.data.getDate()), (hj>new Date(ANOREF,m.mes,ultimoDia)) ? ultimoDia : 0);
     const porDia={}; m.dias.forEach(d=>porDia[d.data.getDate()]=d);
     const maxF=Math.max(...m.dias.map(d=>Math.max(0,d.fat)),1);
     const comMov=m.dias.length;
     $('c-diaevol').textContent = comMov+(comMov===1?' dia com movimento':' dias com movimento');
     let html='';
     for(let k=ate;k>=1;k--){
-      const d=porDia[k], data=new Date(2026,m.mes,k);
+      const d=porDia[k], data=new Date(ANOREF,m.mes,k);
       const sel=data.getTime()===diaSel.getTime();
       const v=d?d.fat:0;
       const tit = d ? 'entrou '+brl(d.fat)+(d.saiLoja?' · saiu '+brl(d.saiLoja):'')+' · saldo '+brl(d.saldo) : 'sem movimento';
@@ -2464,12 +2582,12 @@ let GRAF_MES=null;
 function graficoMesHTML(m, dia){
   GRAF_MES=null;
   if(!m || !m.dias.length) return '';
-  const mi=m.mes, ant=mi>0?DADOS[mi-1]:null;
-  const nDias=new Date(2026,mi+1,0).getDate();
+  const mi=m.mes, ant=mi>0?DADOS[mi-1]:(LIVROS[ANOREF-1]?LIVROS[ANOREF-1].DADOS[11]:null);
+  const nDias=new Date(ANOREF,mi+1,0).getDate();
   const acum = (mm, n) => { const a=[]; let s=0; const p={}; (mm?mm.dias:[]).forEach(d=>p[d.data.getDate()]=(p[d.data.getDate()]||0)+d.fat);
     for(let k=1;k<=n;k++){ s+=p[k]||0; a.push(s); } return a; };
   const hj=meiaNoite(new Date());
-  const fimMes = (hj.getFullYear()===2026 && hj.getMonth()===mi) ? hj.getDate() : (hj>new Date(2026,mi,nDias) ? nDias : hj.getDate());
+  const fimMes = (hj.getFullYear()===ANOREF && hj.getMonth()===mi) ? hj.getDate() : (hj>new Date(ANOREF,mi,nDias) ? nDias : hj.getDate());
   const ateDia = Math.min(dia.getDate(), fimMes);
   const A=acum(m,nDias).slice(0,Math.max(ateDia,1));
   const temAnt = ant && ant.temDados;
@@ -2557,7 +2675,7 @@ function ordenarJuntando(lista, cmp){
 
 /* ---------- relatório de UM dia ---------- */
 function relatorioDia(dia, comLista){
-  const m = (dia.getFullYear()===2026) ? DADOS[dia.getMonth()] : null;
+  const m = (dia.getFullYear()===ANOREF) ? DADOS[dia.getMonth()] : null;
   const D = (m && m.dias.find(x=>x.data.getTime()===dia.getTime())) || null;
   const ent=D?D.ent:0, sai=D?D.saiLoja:0, taxa=D?D.taxa:0, pend=D?D.pend:0, pes=D?D.saiPes:0, recAnt=D?D.recAnt:0;
   const recebido = ent - pend;
@@ -2651,7 +2769,7 @@ function tabelaSaidas(saidas, comData, comLista, sai, pes){
 /* ---------- relatório de um PERÍODO (pode atravessar meses) ---------- */
 function itensPeriodo(de, ate){
   const out=[];
-  DADOS.forEach(m=>{ (m.itens||[]).forEach(i=>{ if(i.data && i.data>=de && i.data<=ate) out.push(i); }); });
+  todosMeses().forEach(m=>{ (m.itens||[]).forEach(i=>{ if(i.data && i.data>=de && i.data<=ate) out.push(i); }); });
   out.sort((a,b)=>a.data-b.data);
   return ordenarJuntando(out, (a,b)=>a.data-b.data || (a.tipo===b.tipo?0:(a.tipo==='venda'?-1:1)));
 }
@@ -2661,7 +2779,7 @@ function relatorioPeriodo(de, ate, comLista){
   let ent=0,taxa=0,pend=0,brutas=0,pes=0,nv=0;
   it.forEach(i=>{ ent+=i.ent; taxa+=(i.taxa||0); if(i.pend) pend+=i.ent;
     if(i.prolab) pes+=i.sai; else brutas+=i.sai; if(i.tipo==='venda'&&i.ent>0) nv++; });
-  const giro = GIROLIST.filter(g=>g.data && g.data>=de && g.data<=ate && norm(g.status)==='a devolver').reduce((s,g)=>s+g.valor,0);
+  const giro = todoGiro().filter(g=>g.data && g.data>=de && g.data<=ate && norm(g.status)==='a devolver').reduce((s,g)=>s+g.valor,0);
   const fat = ent - taxa - pend, desp = Math.max(0, brutas - giro), saldo = fat - desp;
   const ticket = nv ? vendas.filter(i=>i.ent>0).reduce((s,i)=>s+i.ent,0)/nv : 0;
   const nDias = Math.round((ate-de)/864e5)+1;
@@ -2735,7 +2853,7 @@ function presetsPdf(){
 }
 function abrirPdf(qual){
   if(qual==='mes'){ const m=DADOS[mesAtual];
-    ppDe=new Date(2026,m.mes,1); ppAte=new Date(2026,m.mes+1,0); ppPreset='';
+    ppDe=new Date(ANOREF,m.mes,1); ppAte=new Date(ANOREF,m.mes+1,0); ppPreset='';
   } else { ppPreset='dia'; [ppDe,ppAte]=presetsPdf().dia[1](); }
   pintarPdf();
   $('pdfSheet').hidden=false;
@@ -2824,12 +2942,45 @@ function cardsMes(m){
       <div class="obs">${c.o}</div></div>`).join('');
 }
 
+/* ================= COMPARAÇÃO COM O ANO ANTERIOR =================
+   Mês em andamento compara só até o mesmo dia do ano passado, para a conta ser justa. */
+function difTxt(a,b,inverso){
+  if(!b) return '—'; const p=(a-b)/Math.abs(b)*100; if(Math.abs(p)<0.5) return 'igual';
+  const bom=(p>0)!==!!inverso;
+  return `<span style="color:${bom?'var(--verdeEsc)':'var(--vermelho)'}">${p>0?'▲':'▼'} ${Math.abs(p).toFixed(0)}%</span>`;
+}
+function compararMes(m){
+  const L=LIVROS[ANOREF-1], p=L&&L.DADOS[m.mes], sec=$('sec-cmp');
+  sec.hidden = !(p && p.temDados && m.temDados); if(sec.hidden) return;
+  const h=new Date(), atual=h.getFullYear()===ANOREF && h.getMonth()===m.mes;
+  const ult=new Date(ANOREF,m.mes+1,0).getDate(), dia=atual?h.getDate():31;
+  const A=mesAte(m,new Date(ANOREF,m.mes,Math.min(dia,ult))), B=mesAte(p,new Date(ANOREF-1,m.mes,Math.min(dia,new Date(ANOREF-1,m.mes+1,0).getDate())));
+  const l=[['Faturamento',A.fat,B.fat],['Despesas da loja',A.desp,B.desp,true],['Pró-labore Edilânia',A.prolab,B.prolab,true],
+           ['Sobra final',A.saldo-A.prolab,B.saldo-B.prolab]];
+  $('h-cmp').textContent='Comparado com '+m.nome.toLowerCase()+' de '+(ANOREF-1);
+  $('c-cmp').textContent=atual?'até o dia '+dia:'mês inteiro';
+  $('b-cmp').innerHTML=`<table class="cmpt"><tr><th></th><th>${ANOREF}</th><th>${ANOREF-1}</th><th>Diferença</th></tr>
+    ${l.map(([r,a,b,inv])=>`<tr><td>${r}</td><td><b>${brl0(a)}</b></td><td>${brl0(b)}</td><td>${difTxt(a,b,inv)}</td></tr>`).join('')}
+    <tr><td>Vendas</td><td><b>${A.nVendas}</b></td><td>${B.nVendas}</td><td>${difTxt(A.nVendas,B.nVendas)}</td></tr></table>`;
+}
+function compararAno(){
+  const L=LIVROS[ANOREF-1], sec=$('sec-cmpano'), ms=DADOS.filter(m=>m.temDados && L && L.DADOS[m.mes].temDados);
+  sec.hidden=!ms.length; if(sec.hidden) return;
+  const h=new Date(); let ta=0,tb=0;
+  $('h-cmpano').textContent=ANOREF+' × '+(ANOREF-1);
+  const li=ms.map(m=>{ const at=h.getFullYear()===ANOREF && h.getMonth()===m.mes, p=L.DADOS[m.mes];
+    const a=m.fat, b=at?mesAte(p,new Date(ANOREF-1,m.mes,h.getDate())).fat:p.fat; ta+=a; tb+=b;
+    return `<tr><td>${m.nome}${at?' (até dia '+h.getDate()+')':''}</td><td><b>${brl0(a)}</b></td><td>${brl0(b)}</td><td>${difTxt(a,b)}</td></tr>`; }).join('');
+  $('b-cmpano').innerHTML=`<table class="cmpt"><tr><th>Mês</th><th>${ANOREF}</th><th>${ANOREF-1}</th><th>Diferença</th></tr>${li}
+    <tr style="font-weight:700"><td>Total</td><td>${brl0(ta)}</td><td>${brl0(tb)}</td><td>${difTxt(ta,tb)}</td></tr></table>`;
+}
+
 function dias(m){
   $('c-dias').textContent = m.dias.length + (m.dias.length===1?' dia':' dias');
   if(!m.dias.length){ $('b-dias').innerHTML='<div class="empty">Sem lançamentos neste mês.</div>'; return; }
 
   const ord=[...m.dias].sort((a,b)=>a.data-b.data);
-  const diasDoMes=new Date(2026,m.mes+1,0).getDate();
+  const diasDoMes=new Date(ANOREF,m.mes+1,0).getDate();
   const alvoDia=(m.custoFix||0)/diasDoMes;
 
   const linhasDias = m.dias.map((d,k)=>{
@@ -2932,7 +3083,7 @@ function equilibrio(m){
   const peMes = m.mcPct>0 ? (m.custoFix+CFG.plComb)/m.mcPct : 0;
   const prog = peAno>0 ? Math.min(1, m.fat/peAno) : 0;
   const falta = Math.max(0, peAno-m.fat);
-  const dias = new Date(2026,m.mes+1,0).getDate();
+  const dias = new Date(ANOREF,m.mes+1,0).getDate();
 
   const av = ANO.mcPct<=0
     ? `<div class="aviso ruim">⚠ A margem de contribuição está zerada ou negativa: os custos variáveis (mercadoria, imposto, frete) consomem tudo que entra. Enquanto isso não mudar, não existe ponto de equilíbrio possível — é preciso mexer em preço ou custo de compra.</div>`
@@ -2940,7 +3091,7 @@ function equilibrio(m){
 
   $('pe-box').innerHTML = `
     <div class="destaque">
-      <div class="r">Ponto de equilíbrio — média 2026</div>
+      <div class="r">Ponto de equilíbrio — média de ${ANO.baseAno}</div>
       <div class="v">${brl(peAno)}</div>
       <div class="o">É o quanto a loja precisa faturar por mês para pagar todas as contas <b>e</b> os ${brl(CFG.plComb)} da Edilânia sem ter prejuízo
         (custos fixos de ${brl(ANO.fixMed)} + pró-labore de ${brl(CFG.plComb)}).
@@ -3004,7 +3155,7 @@ function dre(m){
 function indicadores(m){
   const cob = ANO.fixTot>0 ? CFG.reserva/ANO.fixTot : 0;
   const linhas=[
-    ['Faturamento médio por mês (2026)', brl(ANO.fatMed)],
+    ['Faturamento médio por mês ('+ANO.baseAno+')', brl(ANO.fatMed)],
     ['Custo variável médio por mês', brl(ANO.varMed)],
     ['Custo fixo médio por mês', brl(ANO.fixMed)],
     ['Margem de contribuição média', pct(ANO.mcPct)],
@@ -3017,7 +3168,7 @@ function indicadores(m){
     ['Ticket médio de '+NOMES[m.mes], brl(m.ticket)],
     ['Vendas no mês', String(m.nVendas)],
     ['Vendas por dia útil no mês', (m.nVendas/26).toFixed(1)],
-    ['Custo fixo por dia', brl(m.custoFix/new Date(2026,m.mes+1,0).getDate())],
+    ['Custo fixo por dia', brl(m.custoFix/new Date(ANOREF,m.mes+1,0).getDate())],
     ['Peso dos custos fixos no faturamento', pct(m.fat>0?m.custoFix/m.fat:0)],
     ['Peso da mercadoria no faturamento', pct(m.fat>0?(m.catTot['Fornecedores / Mercadoria']||0)/m.fat:0)],
     ['Taxas de máquina no mês', brl(m.taxas)+(m.entradasBrutas?' ('+pct(m.taxas/m.entradasBrutas)+' do que entrou)':'')],
@@ -3025,7 +3176,7 @@ function indicadores(m){
     ['Meses de custo fixo + pró-labore que a reserva cobre', cob?cob.toFixed(1)+' meses':'—'],
   ];
   $('b-ind').innerHTML = linhas.map(([k,v])=>`<div class="kv"><span class="k">${k}</span><span class="vv">${v}</span></div>`).join('')
-    + `<div class="nota">As médias usam apenas os ${ANO.n} meses já fechados de 2026 — o mês em andamento só entra quando terminar, para não puxar o número para baixo.</div>`;
+    + `<div class="nota">${ANO.baseAno!==ANOREF?'Enquanto nenhum mês de '+ANOREF+' fechar, as médias usam os números de '+ANO.baseAno+'.':'As médias usam só os meses já fechados de '+ANOREF+' ('+ANO.n+') — o mês em andamento entra quando terminar, para não puxar o número para baixo.'}</div>`;
 }
 
 function caixaComp(m){
@@ -3281,12 +3432,12 @@ function produtosMes(m){
   $('c-prodmes').textContent = m.prods.length? m.prods.reduce((s,p)=>s+p.qtd,0)+' un' : '—';
   $('b-prodmes').innerHTML = m.novo
     ? tabelaProdutos(m.prods.slice(0,25), 'Nenhum produto identificado neste mês.')
-    : '<div class="empty">Os meses de janeiro a julho não têm a coluna "Produto" preenchida — o detalhe por produto começa em agosto/2026.</div>';
+    : '<div class="empty">Nenhum produto identificado neste mês.</div>';
 }
 
 function produtosAno(){
   $('c-prodano').textContent = ANO.prods.length? ANO.prods.reduce((s,p)=>s+p.qtd,0)+' un' : '—';
-  $('b-prodano').innerHTML = tabelaProdutos(ANO.prods.slice(0,30), 'Nenhum produto identificado em 2026.');
+  $('b-prodano').innerHTML = tabelaProdutos(ANO.prods.slice(0,30), 'Nenhum produto identificado em '+ANOREF+'.');
 }
 
 function margens(){
@@ -3317,11 +3468,12 @@ function clientes(m){
 
 /* ================= ABA ANO ================= */
 function anual(){
+  compararAno();
   const ms=ANO.meses;
   $('cards-ano').innerHTML = `
-    <div class="card" style="--c:var(--verde)"><div class="rot">Faturamento 2026</div>
-      <div class="val" style="color:var(--verde)">${brl(ANO.fat)}</div><div class="obs">${ms.length} meses com movimento</div></div>
-    <div class="card" style="--c:var(--vermelho)"><div class="rot">Despesas 2026</div>
+    <div class="card" style="--c:var(--verde)"><div class="rot">Faturamento ${ANOREF}</div>
+      <div class="val" style="color:var(--verde)">${brl(ANO.fat)}</div><div class="obs">${ms.length} ${ms.length===1?'mês':'meses'} com movimento</div></div>
+    <div class="card" style="--c:var(--vermelho)"><div class="rot">Despesas ${ANOREF}</div>
       <div class="val" style="color:var(--vermelho)">${brl(ANO.custoVar+ANO.custoFix)}</div><div class="obs">custos da loja (competência)</div></div>
     <div class="card" style="--c:var(--roxo)"><div class="rot">Pró-labore Edilânia</div>
       <div class="val" style="color:var(--roxo)">${brl(ANO.prolab)}</div><div class="obs">combinado: ${brl(CFG.plComb)} por mês</div></div>
@@ -3334,7 +3486,7 @@ function anual(){
 
   const gas=m=>m.custoVar+m.custoFix+m.prolab;
   const max=Math.max(...ms.map(m=>Math.max(m.fat,gas(m))),ANO.pe,1);
-  const W=Math.max(240, ms.length*54), H=180, base=H-24, k0=(base-14)/max;
+  const W=Math.max(324, ms.length*54), H=180, base=H-24, k0=(base-14)/max;
   const pe=ANO.pe, yPe=base-pe*k0;
 
   const barras=ms.map((m,k)=>{
@@ -3361,7 +3513,7 @@ function anual(){
         <div class="d">Faturou ${brl(m.fat)} · Loja gastou ${brl(m.custoVar+m.custoFix)} · Edilânia ${brl(m.prolab)}${m.receber?' · A receber '+brl(m.receber):''}</div>
       </div><div class="v ${m.resultadoFinal>=0?'in':'out'}">${brl(m.resultadoFinal)}</div></div>`).join('')}
     </div>
-    <div class="tot"><span>Sobra final acumulada 2026</span>
+    <div class="tot"><span>Sobra final acumulada ${ANOREF}</span>
       <span style="color:${ANO.resultadoFinal>=0?'var(--verdeEsc)':'var(--vermelho)'}">${brl(ANO.resultadoFinal)}</span></div>
     <div class="nota">O valor de cada mês é a <b>sobra final</b>: resultado da loja menos o pró-labore da Edilânia.
       A linha tracejada é o ponto de equilíbrio médio (${brl(ANO.pe)}), que já inclui os ${brl(CFG.plComb)} combinados com ela:
@@ -3387,15 +3539,15 @@ function anual(){
             lin('(−) Pró-labore Edilânia', m=>-m.prolab),
             lin('(=) SOBRA FINAL', m=>m.resultadoFinal, true)]);
 
-  $('c-dreano').textContent = ANO.n+' meses';
+  $('c-dreano').textContent = ANO.fechados.length+(ANO.fechados.length===1?' mês fechado':' meses fechados');
   $('b-dreano').innerHTML = `<div class="scroll"><table class="tb">
-      <tr><th>Conta</th><th>Total 2026</th><th>Média/mês</th></tr>
+      <tr><th>Conta</th><th>Total ${ANOREF}</th><th>Média/mês</th></tr>
       ${rows.map(([r,t,md,forte])=>`<tr${forte?' style="font-weight:700"':''}>
         <td>${esc(r)}</td>
         <td style="color:${t<0?'var(--vermelho)':'var(--ink)'}">${brl0(t)}</td>
         <td style="color:${md<0?'var(--vermelho)':'var(--ink)'}">${brl0(md)}</td></tr>`).join('')}
     </table></div>
-    <div class="nota">O total soma todos os meses com movimento; a média divide só pelos ${ANO.n} meses já fechados (o mês em andamento fica fora). Taxas de máquina (${brl(ANO.taxas)} no ano) já estão descontadas da receita líquida.</div>`;
+    <div class="nota">O total soma todos os meses com movimento; a média divide só pelos meses já fechados (${ANO.fechados.length}) — o mês em andamento fica fora. Taxas de máquina (${brl(ANO.taxas)} no ano) já estão descontadas da receita líquida.</div>`;
 
   /* reserva e impostos */
   const ideal=ANO.fixTot*CFG.mesesCob, falta=Math.max(0,ideal-CFG.reserva);
